@@ -55,8 +55,6 @@ const WorkBuddyChat = forwardRef<WorkBuddyChatHandle, WorkBuddyChatProps>(functi
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const replyIndex = useRef(0);
 
-  useImperativeHandle(ref, () => ({ send: handleSend }));
-
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, typing]);
@@ -90,6 +88,8 @@ const WorkBuddyChat = forwardRef<WorkBuddyChatHandle, WorkBuddyChatProps>(functi
       setMessages((prev) => [...prev, buddyMsg]);
     }, 2000);
   };
+
+  useImperativeHandle(ref, () => ({ send: handleSend }));
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
