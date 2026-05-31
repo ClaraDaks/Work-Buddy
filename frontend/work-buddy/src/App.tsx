@@ -2,6 +2,7 @@ import { useState, useCallback, useRef } from "react";
 import OfficeBackground from "./components/OfficeBackground";
 import ChatInput from "./components/ChatInput";
 import ManagerDashboard from "./components/ManagerDashboard";
+import LoginPage from "./components/LoginPage";
 
 interface PaperBall {
   id: number;
@@ -15,9 +16,10 @@ const PUPPET_CENTER_X = 0.50;
 const PUPPET_CENTER_Y = 0.58;
 
 export default function App() {
+  const [page, setPage] = useState<"login" | "employee" | "manager">("login");
+  const [userRole, setUserRole] = useState<"employee" | "manager">("employee");
   const [isJumping, setIsJumping] = useState(false);
   const [paperBalls, setPaperBalls] = useState<PaperBall[]>([]);
-  const [showManager, setShowManager] = useState(false);
   const nextId = useRef(0);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -51,11 +53,15 @@ export default function App() {
     }, 800);
   }, []);
 
-  if (showManager) {
+  if (page === "login") {
+    return <LoginPage onLogin={(role) => { setUserRole(role); setPage("employee"); }} />;
+  }
+
+  if (page === "manager") {
     return (
       <div style={{ width: "100vw", height: "100vh" }}>
         <OfficeBackground isJumping={false}>
-          <ManagerDashboard onClose={() => setShowManager(false)} />
+          <ManagerDashboard onClose={() => setPage("employee")} />
         </OfficeBackground>
       </div>
     );
@@ -110,10 +116,11 @@ export default function App() {
           <ChatInput onSend={handleSend} />
         </div>
 
-        {/* Manager Dashboard button */}
+        {/* Manager Dashboard button — managers only */}
+        {userRole === "manager" && (
         <button
           data-chat-input
-          onClick={() => setShowManager(true)}
+          onClick={() => setPage("manager")}
           title="Manager View"
           style={{
             position: "fixed",
@@ -137,6 +144,7 @@ export default function App() {
         >
           📊
         </button>
+        )}
       </OfficeBackground>
     </div>
   );
