@@ -1,17 +1,18 @@
 import { useState, useRef, useEffect } from "react";
+import { transcribeAudio } from "./elevenlabs";
 
 export default function ChatInput({
   onSend,
-  onMicClick,
-  isListening = false,
 }: {
   onSend?: (message: string) => void;
-  onMicClick?: () => void;
-  isListening?: boolean;
 }) {
   const [message, setMessage] = useState("");
   const [isFocused, setIsFocused] = useState(false);
+  const [isListening, setIsListening] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
 
   // Auto-resize textarea
   useEffect(() => {
@@ -21,6 +22,52 @@ export default function ChatInput({
       textarea.style.height = Math.min(textarea.scrollHeight, 150) + "px";
     }
   }, [message]);
+
+  const startRecording = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mediaRecorder = new MediaRecorder(stream);
+      mediaRecorderRef.current = mediaRecorder;
+      chunksRef.current = [];
+
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data.size > 0) chunksRef.current.push(e.data);
+      };
+
+      mediaRecorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const audioBlob = new Blob(chunksRef.current, { type: "audio/webm" });
+
+        setIsTranscribing(true);
+        try {
+          const text = await transcribeAudio(audioBlob);
+          if (text) setMessage((prev) => (prev ? prev + " " + text : text));
+        } catch (err) {
+          console.error("Transcription error:", err);
+        } finally {
+          setIsTranscribing(false);
+        }
+      };
+
+      mediaRecorder.start();
+      setIsListening(true);
+    } catch (err) {
+      console.error("Mic access denied:", err);
+    }
+  };
+
+  const stopRecording = () => {
+    mediaRecorderRef.current?.stop();
+    setIsListening(false);
+  };
+
+  const handleMicClick = () => {
+    if (isListening) {
+      stopRecording();
+    } else {
+      startRecording();
+    }
+  };
 
   const handleSend = () => {
     if (message.trim()) {
@@ -52,35 +99,38 @@ export default function ChatInput({
         >
           {/* Mic button */}
           <button
-            onClick={onMicClick}
+            onClick={handleMicClick}
+            disabled={isTranscribing}
             style={{
               ...styles.iconButton,
-              color: isListening ? "#A60606" : "#8C8C8C",
-              background: isListening ? "rgba(166, 6, 6, 0.08)" : "transparent",
+              color: isListening ? "#A60606" : isTranscribing ? "#BA7517" : "#8C8C8C",
+              background: isListening
+                ? "rgba(166, 6, 6, 0.08)"
+                : isTranscribing
+                ? "rgba(186, 117, 23, 0.08)"
+                : "transparent",
             }}
-            title={isListening ? "Stop listening" : "Voice input"}
-            aria-label={isListening ? "Stop listening" : "Voice input"}
+            title={isListening ? "Stop recording" : isTranscribing ? "Transcribing..." : "Voice input"}
+            aria-label={isListening ? "Stop recording" : "Voice input"}
           >
-            {isListening ? (
-              /* Animated mic icon when listening */
+            {isTranscribing ? (
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
-                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-                <line x1="12" x2="12" y1="19" y2="22" />
-                <style>{`
-                  @keyframes pulse-mic {
-                    0%, 100% { opacity: 1; }
-                    50% { opacity: 0.4; }
-                  }
-                `}</style>
-                <circle cx="12" cy="8" r="1.5" fill="#A60606" stroke="none" style={{ animation: "pulse-mic 1s ease-in-out infinite" }} />
+                <style>{`@keyframes spin-loader { to { transform: rotate(360deg); } }`}</style>
+                <g style={{ animation: "spin-loader 1s linear infinite", transformOrigin: "center" }}>
+                  <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+                </g>
               </svg>
             ) : (
-              /* Static mic icon */
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
                 <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
                 <line x1="12" x2="12" y1="19" y2="22" />
+                {isListening && (
+                  <>
+                    <style>{`@keyframes pulse-mic { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }`}</style>
+                    <circle cx="12" cy="8" r="1.5" fill="#A60606" stroke="none" style={{ animation: "pulse-mic 1s ease-in-out infinite" }} />
+                  </>
+                )}
               </svg>
             )}
           </button>
@@ -93,7 +143,7 @@ export default function ChatInput({
             onKeyDown={handleKeyDown}
             onFocus={() => setIsFocused(true)}
             onBlur={() => setIsFocused(false)}
-            placeholder="Rant about your day..."
+            placeholder={isListening ? "Listening..." : isTranscribing ? "Transcribing..." : "Rant about your day..."}
             rows={1}
             style={styles.textarea}
           />
