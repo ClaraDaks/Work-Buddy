@@ -1,3 +1,18 @@
+@keyframes pageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.page-enter {
+  animation: pageEnter 0.75s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 :root {
   --text: #6b6375;
   --text-h: #08060d;

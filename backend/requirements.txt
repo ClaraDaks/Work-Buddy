@@ -1,0 +1,4 @@
+google-genai==1.75.0
+pymongo==4.17.0
+python-dotenv==1.2.2
+elevenlabs==2.50.0
