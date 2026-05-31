@@ -1,0 +1,5 @@
+elevenlabs
+google-genai
+pymongo
+python-dotenv
+requests
