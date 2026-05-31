@@ -24,6 +24,7 @@ mongo_client = MongoClient(mongo_uri)
 mongo_db = mongo_client[mongo_db_name]
 messages_collection = mongo_db['messages']
 summaries_collection = mongo_db['summaries']
+throws_collection = mongo_db['throws']
 
 
 class WorkBuddyHandler(BaseHTTPRequestHandler):
@@ -98,8 +99,25 @@ class WorkBuddyHandler(BaseHTTPRequestHandler):
             self._send_json(200, {'message': 'Backend connected successfully.'})
             return
 
-        if self.path in ('/api/chat', '/api/transcribe', '/api/summary'):
+        if self.path in ('/api/chat', '/api/transcribe', '/api/summary', '/api/throw'):
             self._send_json(405, {'error': f'Use POST for {self.path}.'})
+            return
+
+        if self.path == '/api/throws':
+            try:
+                from datetime import timedelta
+                now = datetime.now(timezone.utc)
+                since = now.replace(hour=0, minute=0, second=0, microsecond=0)
+                docs = list(throws_collection.find({'createdAt': {'$gte': since}}).sort('createdAt', 1))
+                total = throws_collection.count_documents({})
+                by_hour: dict[int, int] = {}
+                for d in docs:
+                    h = d['createdAt'].hour
+                    by_hour[h] = by_hour.get(h, 0) + 1
+                hour_list = [{'hour': h, 'count': c} for h, c in sorted(by_hour.items())]
+                self._send_json(200, {'total': total, 'today': len(docs), 'byHour': hour_list})
+            except Exception as exc:
+                self._send_json(500, {'error': str(exc)})
             return
 
         self._send_json(404, {
@@ -108,6 +126,19 @@ class WorkBuddyHandler(BaseHTTPRequestHandler):
         })
 
     def do_POST(self) -> None:  # noqa: N802
+        if self.path == '/api/throw':
+            try:
+                body = self._read_json_body()
+                throws_collection.insert_one({
+                    'employeeId': body.get('employeeId', 'unknown'),
+                    'sessionId': body.get('sessionId'),
+                    'createdAt': datetime.now(timezone.utc),
+                })
+                self._send_json(200, {'ok': True})
+            except Exception:
+                self._send_json(200, {'ok': False})
+            return
+
         if self.path == '/api/chat':
             if not getenv('GEMINI_API_KEY'):
                 self._send_json(500, {'error': 'GEMINI_API_KEY is not configured.'})
@@ -202,57 +233,109 @@ class WorkBuddyHandler(BaseHTTPRequestHandler):
                 body = self._read_json_body()
                 boss_id = body.get('bossId')
                 team_id = body.get('teamId')
+                throw_count = int(body.get('throwCount', 0))
+                # Use real DB count — the prop is a fallback
+                db_throw_count = throws_collection.count_documents({})
+                if db_throw_count > 0:
+                    throw_count = db_throw_count
                 limit = int(body.get('limit', 200))
-                if not isinstance(boss_id, str) or not boss_id.strip():
-                    raise ValueError('bossId is required.')
 
-                query: dict[str, object] = {'bossId': boss_id, 'role': 'user'}
-                if isinstance(team_id, str) and team_id.strip():
-                    query['teamId'] = team_id
+                # Query all user messages — no bossId/team filter for demo
+                query: dict[str, object] = {'role': 'user'}
 
                 cursor = messages_collection.find(query).sort('createdAt', 1).limit(limit)
                 entries = list(cursor)
                 if not entries:
-                    self._send_json(200, {'summary': 'No feedback found yet for this boss.', 'sourceCount': 0})
+                    self._send_json(200, {'summary': 'No feedback found yet.', 'sourceCount': 0, 'employeeCount': 0})
                     return
 
+                employee_ids: set[str] = set()
                 lines: list[str] = []
                 for entry in entries:
                     emp = entry.get('employeeId', 'unknown')
+                    employee_ids.add(emp)
                     content = entry.get('content', '')
                     if content:
-                        lines.append(f'Employee {emp}: {content}')
+                        lines.append(f'Employee {emp[:8]}: {content}')
 
+                throw_note = ''
+                if throw_count > 0:
+                    throw_note = (
+                        f'\n\nEngagement signal: employees threw {throw_count} paper ball(s) at the virtual buddy this session. '
+                        'A high count may indicate frustration or stress.'
+                    )
+
+                now = datetime.now(timezone.utc)
+                today = now.strftime('%b ') + str(now.day) + now.strftime(', %Y')
                 prompt = (
-                    'You are summarizing anonymous employee feedback about a boss. '
-                    'Provide a clear summary with key themes, sentiment, and 3 actionable suggestions. '
-                    'Treat each line as a different employee.\n\nFeedback:\n' + '\n'.join(lines)
+                    'You are a workplace analyst. Based on the following anonymous employee feedback, '
+                    'return ONLY a valid JSON object — no markdown, no code fences, no explanation.\n\n'
+                    'Use EXACTLY this structure (all fields required):\n'
+                    '{\n'
+                    '  "headline": "<one sentence describing overall team mood>",\n'
+                    '  "insights": ["<insight 1>", "<insight 2>", "<insight 3>", "<insight 4>"],\n'
+                    '  "themes": ["<theme 1>", "<theme 2>", "<theme 3>"],\n'
+                    '  "moodScore": <float between 1.0 and 5.0>,\n'
+                    '  "actions": [\n'
+                    '    {"priority": "high", "category": "1-on-1", "title": "<short title>", "description": "<2 sentence description>", "dueDate": "<' + today + '>"},\n'
+                    '    {"priority": "medium", "category": "Team", "title": "...", "description": "...", "dueDate": "..."},\n'
+                    '    {"priority": "low", "category": "Recognition", "title": "...", "description": "...", "dueDate": "..."}\n'
+                    '  ]'
+                    + (',\n  "throwInsight": "<brief 1-2 sentence insight about ' + str(throw_count) + ' paper balls thrown>"' if throw_count > 0 else '')
+                    + '\n}\n\n'
+                    f'Stats: {len(employee_ids)} unique employee(s), {len(lines)} message(s).'
+                    + throw_note
+                    + '\n\nFeedback:\n' + '\n'.join(lines)
                 )
+
+                print(f'[backend] /api/summary -- {len(lines)} messages, {len(employee_ids)} employees, {throw_count} throws')
 
                 response = gemini_client.models.generate_content(
-                    model='gemini-1.5-flash',
+                    model='gemma-4-26b-a4b-it',
                     contents=[{'role': 'user', 'parts': [{'text': prompt}]}],
                 )
-                summary_text = (response.text or '').strip()
-                if not summary_text:
+                raw = (response.text or '').strip()
+                if not raw:
                     raise RuntimeError('Gemini returned an empty summary.')
+
+                try:
+                    ai_result: dict[str, object] = loads(raw)
+                except Exception:
+                    # Strip markdown fences if present and retry
+                    cleaned = raw.removeprefix('```json').removeprefix('```').removesuffix('```').strip()
+                    try:
+                        ai_result = loads(cleaned)
+                    except Exception:
+                        ai_result = {
+                            'headline': 'AI summary generated from employee feedback.',
+                            'insights': [raw[:300]],
+                            'themes': [],
+                            'moodScore': None,
+                            'actions': [],
+                        }
 
                 summaries_collection.insert_one({
                     'bossId': boss_id,
                     'teamId': team_id,
-                    'summary': summary_text,
+                    'aiResult': ai_result,
                     'sourceCount': len(lines),
+                    'employeeCount': len(employee_ids),
+                    'throwCount': throw_count,
                     'createdAt': datetime.now(timezone.utc),
                 })
 
-                self._send_json(200, {'summary': summary_text, 'sourceCount': len(lines)})
+                self._send_json(200, {
+                    **ai_result,
+                    'sourceCount': len(lines),
+                    'employeeCount': len(employee_ids),
+                })
                 return
             except ValueError as exc:
                 self._send_json(400, {'error': str(exc)})
                 return
             except Exception as exc:
                 print(f'[backend] /api/summary ERROR: {exc}')
-                self._send_json(500, {'error': 'Summary generation failed.', 'details': str(exc)})
+                self._send_json(500, {'error': str(exc)})
                 return
 
         if self.path != '/api/transcribe':

@@ -6,6 +6,8 @@ import LoginPage from "./components/LoginPage";
 import WorkBuddyChat from "./components/WorkBuddyChat";
 import type { WorkBuddyChatHandle, SessionInfo } from "./components/types";
 
+const API_URL = (import.meta as unknown as { env: Record<string, string> }).env.VITE_API_URL || 'http://localhost:8000';
+
 interface PaperBall {
   id: number;
   startX: number;
@@ -23,6 +25,7 @@ export default function App() {
   const [sessionInfo, setSessionInfo] = useState<SessionInfo | undefined>(undefined);
   const [isJumping, setIsJumping] = useState(false);
   const [paperBalls, setPaperBalls] = useState<PaperBall[]>([]);
+  const [throwCount, setThrowCount] = useState(0);
   const [chatPos, setChatPos] = useState(() => ({ x: 14, y: window.innerHeight - 490 }));
   const nextId = useRef(0);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -76,6 +79,14 @@ export default function App() {
     const id = nextId.current++;
 
     setPaperBalls((prev) => [...prev, { id, startX: clickX, startY: clickY, targetX, targetY }]);
+    setThrowCount((c) => c + 1);
+
+    // Persist throw to MongoDB (fire-and-forget)
+    fetch(`${API_URL}/api/throw`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ employeeId: sessionInfo?.employeeId ?? 'unknown', sessionId: sessionInfo?.conversationId }),
+    }).catch(() => {/* ignore */});
 
     setTimeout(() => {
       setIsJumping(true);
@@ -85,7 +96,7 @@ export default function App() {
     setTimeout(() => {
       setPaperBalls((prev) => prev.filter((b) => b.id !== id));
     }, 800);
-  }, []);
+  }, [sessionInfo]);
 
   if (page === "login") {
     return (
@@ -108,7 +119,7 @@ export default function App() {
     return (
       <div style={{ width: "100vw", height: "100vh" }}>
         <OfficeBackground isJumping={false}>
-          <ManagerDashboard onClose={() => setPage("employee")} />
+          <ManagerDashboard onClose={() => setPage("employee")} managerId={sessionInfo?.bossId} throwCount={throwCount} />
         </OfficeBackground>
         {/* WorkBuddy chat panel — draggable, same as employee view */}
         <div

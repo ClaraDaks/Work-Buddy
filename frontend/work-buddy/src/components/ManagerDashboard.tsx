@@ -1,100 +1,35 @@
 import { useState } from "react";
 
-// ── Dummy data ────────────────────────────────────────────────────────────────
+const API_URL = (import.meta as unknown as { env: Record<string, string> }).env.VITE_API_URL || 'http://localhost:8000';
 
-const WEEKLY_REPORTS = [
-  {
-    id: 1,
-    week: "May 26 – May 30, 2026",
-    submittedAt: "May 30, 2026",
-    employeeCount: 8,
-    avgMoodScore: 3.4,
-    topThemes: ["Workload", "Communication gaps", "Deadline pressure"],
-    flagged: true,
-  },
-  {
-    id: 2,
-    week: "May 19 – May 23, 2026",
-    submittedAt: "May 23, 2026",
-    employeeCount: 8,
-    avgMoodScore: 4.1,
-    topThemes: ["Team collaboration", "Recognition", "Process clarity"],
-    flagged: false,
-  },
-  {
-    id: 3,
-    week: "May 12 – May 16, 2026",
-    submittedAt: "May 16, 2026",
-    employeeCount: 7,
-    avgMoodScore: 3.8,
-    topThemes: ["Onboarding friction", "Meeting overload"],
-    flagged: false,
-  },
-];
+// ── Types ─────────────────────────────────────────────────────────────────────
 
-const WEEKLY_SUMMARY = {
-  headline: "Team morale dipped this week — workload concerns are rising.",
-  insights: [
-    "3 out of 8 employees flagged feeling overwhelmed by competing deadlines.",
-    "Communication between engineering and design was cited as a pain point by 4 employees.",
-    "Positive sentiment around recent team offsite (+2 mood pts avg).",
-    "1 employee expressed interest in a role change conversation.",
-  ],
-  moodTrend: [3.2, 3.5, 3.8, 4.1, 3.4], // last 5 weeks
-};
+interface AIAction {
+  id: number;
+  priority: 'high' | 'medium' | 'low';
+  category: string;
+  title: string;
+  description: string;
+  dueDate: string;
+  done: boolean;
+}
 
-const ACTIONABLE_ITEMS = [
-  {
-    id: 1,
-    priority: "high",
-    category: "1-on-1",
-    title: "Schedule check-in with Team.",
-    description:
-      "Alex flagged high stress levels for the second consecutive week. A personal check-in is recommended.",
-    dueDate: "Jun 3, 2026",
-    done: false,
-  },
-  {
-    id: 2,
-    priority: "high",
-    category: "Team",
-    title: "Address workload distribution in sprint planning",
-    description:
-      "Multiple engineers report uneven task allocation. Consider re-balancing the backlog before the next sprint.",
-    dueDate: "Jun 2, 2026",
-    done: false,
-  },
-  {
-    id: 3,
-    priority: "medium",
-    category: "Process",
-    title: "Set up a cross-team sync between Engineering & Design",
-    description:
-      "Communication friction was mentioned by 50 % of the team. A weekly 15-min sync may help.",
-    dueDate: "Jun 6, 2026",
-    done: false,
-  },
-  {
-    id: 4,
-    priority: "medium",
-    category: "1-on-1",
-    title: "Follow up on role-change interest from Jordan M.",
-    description:
-      "Jordan expressed interest in transitioning to a tech-lead track. Schedule a growth conversation.",
-    dueDate: "Jun 10, 2026",
-    done: false,
-  },
-  {
-    id: 5,
-    priority: "low",
-    category: "Recognition",
-    title: "Shout out the design team's work on the new onboarding flow",
-    description:
-      "Several teammates praised the recent redesign. Public recognition in the all-hands would reinforce morale.",
-    dueDate: "Jun 5, 2026",
-    done: true,
-  },
-];
+interface AIDashboardData {
+  headline: string;
+  insights: string[];
+  themes: string[];
+  moodScore?: number;
+  actions: AIAction[];
+  throwInsight?: string;
+  sourceCount: number;
+  employeeCount?: number;
+}
+
+interface ThrowHistory {
+  total: number;
+  today: number;
+  byHour: { hour: number; count: number }[];
+}
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 
@@ -134,53 +69,95 @@ function MoodBar({ score }: { score: number }) {
   );
 }
 
-function MoodSparkline({ values }: { values: number[] }) {
-  const W = 120,
-    H = 36,
-    pad = 4;
-  const min = Math.min(...values) - 0.5;
-  const max = Math.max(...values) + 0.5;
-  const xs = values.map((_, i) => pad + (i / (values.length - 1)) * (W - pad * 2));
-  const ys = values.map((v) => H - pad - ((v - min) / (max - min)) * (H - pad * 2));
-  const d = xs.map((x, i) => `${i === 0 ? "M" : "L"}${x},${ys[i]}`).join(" ");
+// ── Main dashboard ────────────────────────────────────────────────────────────
+
+function ThrowChart({ data }: { data: { hour: number; count: number }[] }) {
+  if (!data.length) return <p style={{ margin: 0, fontSize: 12, color: "#9e98a8" }}>No throws recorded today.</p>;
+  const W = 260, H = 60, pad = 4;
+  const maxCount = Math.max(...data.map(d => d.count), 1);
+  const barW = Math.max(8, (W - pad * 2) / data.length - 3);
   return (
-    <svg width={W} height={H} style={{ display: "block" }}>
-      <polyline
-        points={xs.map((x, i) => `${x},${ys[i]}`).join(" ")}
-        fill="none"
-        stroke="#7B4F2E"
-        strokeWidth={2}
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
-      {xs.map((x, i) => (
-        <circle key={i} cx={x} cy={ys[i]} r={3} fill="#7B4F2E" />
-      ))}
-      <path d={`${d} L${xs[xs.length - 1]},${H} L${xs[0]},${H} Z`} fill="#7B4F2E20" />
-    </svg>
+    <div style={{ overflowX: "auto" }}>
+      <svg width={W} height={H + 18} style={{ display: "block" }}>
+        {data.map((d, i) => {
+          const barH = Math.max(4, ((d.count / maxCount) * (H - pad * 2)));
+          const x = pad + i * ((W - pad * 2) / data.length);
+          const y = H - barH;
+          return (
+            <g key={d.hour}>
+              <rect x={x} y={y} width={barW} height={barH} rx={3} fill="#ef4444" opacity={0.75} />
+              <text x={x + barW / 2} y={H + 13} textAnchor="middle" fontSize={9} fill="#9e98a8">
+                {d.hour}:00
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
   );
 }
 
-// ── Main dashboard ────────────────────────────────────────────────────────────
-
-export default function ManagerDashboard({ onClose }: { onClose: () => void }) {
-  const [activeTab, setActiveTab] = useState<"overview" | "reports" | "actions">(
-    "overview"
-  );
-  const [actions, setActions] = useState(ACTIONABLE_ITEMS);
-  const [expandedReport, setExpandedReport] = useState<number | null>(1);
+export default function ManagerDashboard({ onClose, managerId, throwCount = 0 }: {
+  onClose: () => void;
+  managerId?: string;
+  throwCount?: number;
+}) {
+  const [activeTab, setActiveTab] = useState<"overview" | "reports" | "actions">("overview");
+  const [aiData, setAiData] = useState<AIDashboardData | null>(null);
+  const [actions, setActions] = useState<AIAction[]>([]);
+  const [throwHistory, setThrowHistory] = useState<ThrowHistory | null>(null);
+  const [regenerating, setRegenerating] = useState(false);
+  const [regenError, setRegenError] = useState<string | null>(null);
 
   const toggleDone = (id: number) =>
-    setActions((prev) =>
-      prev.map((a) => (a.id === id ? { ...a, done: !a.done } : a))
-    );
+    setActions((prev) => prev.map((a) => (a.id === id ? { ...a, done: !a.done } : a)));
 
   const pendingCount = actions.filter((a) => !a.done).length;
 
+  const regenerate = async () => {
+    setRegenerating(true);
+    setRegenError(null);
+    try {
+      // Fetch throw history and summary in parallel
+      const [throwRes, summaryRes] = await Promise.all([
+        fetch(`${API_URL}/api/throws`),
+        fetch(`${API_URL}/api/summary`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ bossId: managerId ?? 'unknown', throwCount }),
+        }),
+      ]);
+      const throwData = await throwRes.json() as ThrowHistory & { error?: string };
+      if (throwRes.ok) setThrowHistory(throwData);
+
+      const data = await summaryRes.json() as AIDashboardData & { error?: string };
+      if (!summaryRes.ok) throw new Error(data.error ?? 'Regeneration failed.');
+      const withIds: AIAction[] = Array.isArray(data.actions)
+        ? data.actions.map((a, i) => ({ ...a, id: i + 1, done: false }))
+        : [];
+      const safe: AIDashboardData = {
+        headline: data.headline ?? 'Summary generated.',
+        insights: Array.isArray(data.insights) ? data.insights : [],
+        themes: Array.isArray(data.themes) ? data.themes : [],
+        moodScore: typeof data.moodScore === 'number' ? data.moodScore : undefined,
+        actions: withIds,
+        throwInsight: data.throwInsight,
+        sourceCount: data.sourceCount ?? 0,
+        employeeCount: data.employeeCount,
+      };
+      setAiData(safe);
+      setActions(withIds);
+    } catch (err) {
+      setRegenError(err instanceof Error ? err.message : 'Something went wrong.');
+    } finally {
+      setRegenerating(false);
+    }
+  };
+
   const tabs: { key: typeof activeTab; label: string }[] = [
     { key: "overview", label: "Overview" },
-    { key: "reports", label: "Weekly Reports" },
-    { key: "actions", label: `Actions (${pendingCount})` },
+    { key: "reports", label: "Weekly Report" },
+    { key: "actions", label: actions.length ? `Actions (${pendingCount})` : "Actions" },
   ];
 
   return (
@@ -196,12 +173,45 @@ export default function ManagerDashboard({ onClose }: { onClose: () => void }) {
 
             {/* Header */}
             <div style={{ borderBottom: "1px solid #e5e4e7" }}>
-              <div style={styles.header}>
-                <div style={{ textAlign: "center", width: "100%" }}>
+              <div style={{ ...styles.header, justifyContent: "space-between" }}>
+                <div>
                   <h1 style={styles.title}>Manager Dashboard</h1>
-                  <p style={styles.subtitle}>Team pulse · Week of May 26, 2026</p>
+                  <p style={styles.subtitle}>
+                    Team pulse · {managerId ? `Team: ${managerId}` : "Week of May 26, 2026"}
+                    {aiData ? ` · ${aiData.sourceCount} messages · ${aiData.employeeCount ?? "?"} employees` : ""}
+                  </p>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
+                  <button
+                    onClick={regenerate}
+                    disabled={regenerating}
+                    title="Regenerate all dashboard content from MongoDB"
+                    style={{
+                      background: regenerating ? "#d4b8a6" : "#7B4F2E",
+                      color: "#fff",
+                      border: "none",
+                      borderRadius: 8,
+                      padding: "6px 14px",
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: regenerating ? "not-allowed" : "pointer",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      whiteSpace: "nowrap" as const,
+                    }}
+                  >
+                    <span style={regenerating ? { display: "inline-block", animation: "spin 1s linear infinite" } : {}}>
+                      {regenerating ? "⏳" : "↻"}
+                    </span>
+                    {regenerating ? "Regenerating…" : "Regenerate"}
+                  </button>
+                  {regenError && (
+                    <span style={{ fontSize: 10, color: "#ef4444", maxWidth: 180, textAlign: "right" as const }}>{regenError}</span>
+                  )}
                 </div>
               </div>
+              <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
             </div>
 
             {/* Body: sidebar + content */}
@@ -227,131 +237,179 @@ export default function ManagerDashboard({ onClose }: { onClose: () => void }) {
           {/* ── Overview ─────────────────────────────────────────── */}
           {activeTab === "overview" && (
             <div style={styles.grid2}>
-              {/* Summary card */}
-              <div style={{ ...styles.card, gridColumn: "1 / -1" }}>
-                <div style={styles.cardHeader}>
-                  <h2 style={styles.cardTitle}>This Week's Summary</h2>
+              {!aiData ? (
+                <div style={{ ...styles.card, gridColumn: "1 / -1", textAlign: "center" as const, padding: "36px 20px", color: "#9e98a8" }}>
+                  <div style={{ fontSize: 32, marginBottom: 12 }}>📊</div>
+                  <p style={{ margin: 0, fontSize: 13, lineHeight: 1.6 }}>
+                    No data loaded yet.<br />
+                    Click <strong style={{ color: "#7B4F2E" }}>↻ Regenerate</strong> to pull live insights from MongoDB.
+                  </p>
                 </div>
-                <p style={styles.summaryHeadline}>{WEEKLY_SUMMARY.headline}</p>
-                <ul style={styles.insightList}>
-                  {WEEKLY_SUMMARY.insights.map((ins, i) => (
-                    <li key={i} style={styles.insightItem}>
-                      <span style={styles.bullet}>•</span> {ins}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              {/* Mood trend card */}
-              <div style={styles.card}>
-                <div style={styles.cardHeader}>
-                  <h2 style={styles.cardTitle}>Mood Trend (5 wks)</h2>
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 16, marginTop: 8 }}>
-                  <MoodSparkline values={WEEKLY_SUMMARY.moodTrend} />
-                  <div>
-                    <div style={styles.bigNumber}>
-                      {WEEKLY_SUMMARY.moodTrend[WEEKLY_SUMMARY.moodTrend.length - 1].toFixed(1)}
-                      <span style={styles.outOf}>/5</span>
+              ) : (
+                <>
+                  {/* Summary card */}
+                  <div style={{ ...styles.card, gridColumn: "1 / -1" }}>
+                    <div style={styles.cardHeader}>
+                      <h2 style={styles.cardTitle}>This Week's Summary</h2>
                     </div>
-                    <div style={{ fontSize: 11, color: "#ef4444", marginTop: 2 }}>▼ 0.7 vs last week</div>
+                    <p style={styles.summaryHeadline}>{aiData.headline}</p>
+                    <ul style={styles.insightList}>
+                      {(aiData.insights ?? []).map((ins, i) => (
+                        <li key={i} style={styles.insightItem}>
+                          <span style={styles.bullet}>•</span> {ins}
+                        </li>
+                      ))}
+                    </ul>
                   </div>
-                </div>
-              </div>
 
-              {/* Quick stats card */}
-              <div style={styles.card}>
-                <div style={styles.cardHeader}>
-                  <h2 style={styles.cardTitle}>Team Snapshot</h2>
-                </div>
-                <div style={styles.statGrid}>
-                  <div style={styles.stat}>
-                    <div style={styles.statValue}>8</div>
-                    <div style={styles.statLabel}>Employees</div>
-                  </div>
-                  <div style={styles.stat}>
-                    <div style={{ ...styles.statValue, color: "#ef4444" }}>3</div>
-                    <div style={styles.statLabel}>Flagged</div>
-                  </div>
-                  <div style={styles.stat}>
-                    <div style={{ ...styles.statValue, color: "#f59e0b" }}>
-                      {pendingCount}
-                    </div>
-                    <div style={styles.statLabel}>Pending actions</div>
-                  </div>
-                  <div style={styles.stat}>
-                    <div style={{ ...styles.statValue, color: "#22c55e" }}>3</div>
-                    <div style={styles.statLabel}>Reports in</div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Top themes card */}
-              <div style={{ ...styles.card, gridColumn: "1 / -1" }}>
-                <div style={styles.cardHeader}>
-                  <h2 style={styles.cardTitle}>Top Themes This Week</h2>
-                </div>
-                <div style={styles.themeRow}>
-                  {WEEKLY_REPORTS[0].topThemes.map((t) => (
-                    <span key={t} style={styles.themePill}>
-                      {t}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ── Weekly Reports ───────────────────────────────────── */}
-          {activeTab === "reports" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              {WEEKLY_REPORTS.map((r) => (
-                <div key={r.id} style={styles.card}>
-                  <button
-                    style={styles.reportToggle}
-                    onClick={() =>
-                      setExpandedReport(expandedReport === r.id ? null : r.id)
-                    }
-                  >
-                    <div style={{ display: "flex", alignItems: "center", gap: 10, flex: 1 }}>
-                      {r.flagged && <span title="Flagged" style={styles.flagDot} />}
-                      <div>
-                        <div style={{ fontWeight: 600, fontSize: 14 }}>{r.week}</div>
-                        <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 2 }}>
-                          Submitted {r.submittedAt} · {r.employeeCount} responses
+                  {/* Mood score */}
+                  {aiData.moodScore != null && (
+                    <div style={styles.card}>
+                      <div style={styles.cardHeader}>
+                        <h2 style={styles.cardTitle}>Mood Score</h2>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 16, marginTop: 8 }}>
+                        <div>
+                          <div style={styles.bigNumber}>
+                            {aiData.moodScore.toFixed(1)}
+                            <span style={styles.outOf}>/5</span>
+                          </div>
+                          <div style={{ fontSize: 11, marginTop: 4, color: aiData.moodScore >= 4 ? "#22c55e" : aiData.moodScore >= 3 ? "#f59e0b" : "#ef4444" }}>
+                            {aiData.moodScore >= 4 ? "▲ Positive" : aiData.moodScore >= 3 ? "● Neutral" : "▼ Needs attention"}
+                          </div>
                         </div>
-                      </div>
-                    </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                      <div style={{ width: 130 }}>
-                        <MoodBar score={r.avgMoodScore} />
-                      </div>
-                      <span style={{ color: "#94a3b8", fontSize: 14 }}>
-                        {expandedReport === r.id ? "▲" : "▼"}
-                      </span>
-                    </div>
-                  </button>
-
-                  {expandedReport === r.id && (
-                    <div style={styles.reportDetail}>
-                      <div style={{ marginBottom: 10 }}>
-                        <span style={styles.label}>Top themes</span>
-                        <div style={styles.themeRow}>
-                          {r.topThemes.map((t) => (
-                            <span key={t} style={styles.themePill}>
-                              {t}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                      <div style={{ display: "flex", gap: 8 }}>
-                        <button style={styles.actionBtn}>View full report</button>
-                        <button style={styles.actionBtn}>Export PDF</button>
                       </div>
                     </div>
                   )}
+
+                  {/* Team snapshot */}
+                  <div style={styles.card}>
+                    <div style={styles.cardHeader}>
+                      <h2 style={styles.cardTitle}>Team Snapshot</h2>
+                    </div>
+                    <div style={styles.statGrid}>
+                      <div style={styles.stat}>
+                        <div style={styles.statValue}>{aiData.employeeCount ?? "—"}</div>
+                        <div style={styles.statLabel}>Employees</div>
+                      </div>
+                      <div style={styles.stat}>
+                        <div style={{ ...styles.statValue, color: "#7B4F2E" }}>{aiData.sourceCount}</div>
+                        <div style={styles.statLabel}>Messages</div>
+                      </div>
+                      <div style={styles.stat}>
+                        <div style={{ ...styles.statValue, color: "#f59e0b" }}>{pendingCount}</div>
+                        <div style={styles.statLabel}>Pending actions</div>
+                      </div>
+                      <div style={styles.stat}>
+                        <div style={{ ...styles.statValue, color: throwCount > 0 ? "#ef4444" : "#22c55e" }}>{throwCount}</div>
+                        <div style={styles.statLabel}>Paper balls 🎯</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Top themes */}
+                  <div style={{ ...styles.card, gridColumn: "1 / -1" }}>
+                    <div style={styles.cardHeader}>
+                      <h2 style={styles.cardTitle}>Top Themes</h2>
+                    </div>
+                    <div style={styles.themeRow}>
+                      {(aiData.themes ?? []).map((t) => (
+                        <span key={t} style={styles.themePill}>{t}</span>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Paper ball timeline */}
+                  {throwHistory && (
+                    <div style={{ ...styles.card, gridColumn: "1 / -1" }}>
+                      <div style={styles.cardHeader}>
+                        <h2 style={styles.cardTitle}>🎯 Paper Ball Throws — Today</h2>
+                        <span style={{ fontSize: 11, color: "#9e98a8", marginLeft: "auto" }}>
+                          {throwHistory.today} today · {throwHistory.total} total
+                        </span>
+                      </div>
+                      <ThrowChart data={throwHistory.byHour} />
+                    </div>
+                  )}
+
+                  {/* Throw insight */}
+                  {(throwHistory?.total ?? throwCount) > 0 && (
+                    <div style={{ ...styles.card, gridColumn: "1 / -1", background: "rgba(239,68,68,0.04)", border: "1px solid rgba(239,68,68,0.12)" }}>
+                      <div style={styles.cardHeader}>
+                        <h2 style={{ ...styles.cardTitle, color: "#ef4444" }}>🎯 Frustration Signal</h2>
+                      </div>
+                      <p style={{ margin: 0, fontSize: 13, color: "#374151", lineHeight: 1.6 }}>
+                        {(() => {
+                          const total = throwHistory?.total ?? throwCount;
+                          return aiData?.throwInsight ||
+                            `Employees threw ${total} paper ball${total !== 1 ? 's' : ''} this session — a potential indicator of engagement level or stress.${total >= 10 ? ' High throw count may indicate significant frustration.' : total >= 5 ? ' Moderate throw activity noted.' : ' Generally calm session.'}`;
+                        })()}
+                      </p>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {/* ── Weekly Report ────────────────────────────────────── */}
+          {activeTab === "reports" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              {!aiData ? (
+                <div style={{ ...styles.card, textAlign: "center" as const, padding: "36px 20px", color: "#9e98a8" }}>
+                  <div style={{ fontSize: 32, marginBottom: 12 }}>📋</div>
+                  <p style={{ margin: 0, fontSize: 13, lineHeight: 1.6 }}>
+                    No report generated yet.<br />
+                    Click <strong style={{ color: "#7B4F2E" }}>↻ Regenerate</strong> to analyse employee chats.
+                  </p>
                 </div>
-              ))}
+              ) : (
+                <>
+                  <div style={styles.card}>
+                    <div style={styles.cardHeader}>
+                      <h2 style={styles.cardTitle}>Latest AI Report</h2>
+                      <span style={{ fontSize: 11, color: "#9e98a8" }}>
+                        {new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                      </span>
+                    </div>
+                    <div style={{ marginBottom: 14 }}>
+                      <span style={styles.label}>Headline</span>
+                      <p style={{ ...styles.summaryHeadline, margin: 0 }}>{aiData.headline}</p>
+                    </div>
+                    {aiData.moodScore != null && (
+                      <div style={{ marginBottom: 14 }}>
+                        <span style={styles.label}>Team Mood Score</span>
+                        <div style={{ width: 180, marginTop: 4 }}>
+                          <MoodBar score={aiData.moodScore} />
+                        </div>
+                      </div>
+                    )}
+                    <div style={{ marginBottom: 14 }}>
+                      <span style={styles.label}>Top Themes</span>
+                      <div style={styles.themeRow}>
+                        {(aiData.themes ?? []).map((t) => (
+                          <span key={t} style={styles.themePill}>{t}</span>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <span style={styles.label}>Key Insights</span>
+                      <ul style={{ ...styles.insightList, marginTop: 6 }}>
+                        {(aiData.insights ?? []).map((ins, i) => (
+                          <li key={i} style={styles.insightItem}>
+                            <span style={styles.bullet}>•</span> {ins}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid #e5e4e7", display: "flex", gap: 16, fontSize: 12, color: "#9e98a8" }}>
+                      <span>{aiData.sourceCount} messages analysed</span>
+                      {aiData.employeeCount != null && <span>{aiData.employeeCount} employees</span>}
+                      {throwCount > 0 && <span style={{ color: "#ef4444" }}>🎯 {throwCount} paper balls</span>}
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           )}
 
@@ -359,51 +417,50 @@ export default function ManagerDashboard({ onClose }: { onClose: () => void }) {
           {/* ── Actions ──────────────────────────────────────────── */}
           {activeTab === "actions" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              {["high", "medium", "low"].map((priority) => {
-                const group = actions.filter((a) => a.priority === priority);
-                if (!group.length) return null;
-                return (
-                  <div key={priority}>
-                    <div style={styles.priorityLabel}>
-                      <span
-                        style={{
-                          ...styles.priorityDot,
-                          background: PRIORITY_COLOR[priority],
-                        }}
-                      />
-                      {priority.charAt(0).toUpperCase() + priority.slice(1)} priority
-                    </div>
-                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                      {group.map((a) => (
-                        <div
-                          key={a.id}
-                          style={{
-                            ...styles.actionCard,
-                            opacity: a.done ? 0.5 : 1,
-                          }}
-                        >
-                          <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
-                            <input
-                              type="checkbox"
-                              checked={a.done}
-                              onChange={() => toggleDone(a.id)}
-                              style={{ marginTop: 2, accentColor: "#7B4F2E", cursor: "pointer" }}
-                            />
-                            <div style={{ flex: 1 }}>
-                              <div style={styles.actionTitle}>{a.title}</div>
-                              <div style={styles.actionDesc}>{a.description}</div>
-                              <div style={styles.actionMeta}>
-                                <span style={styles.categoryPill}>{a.category}</span>
-                <span style={{ color: "#685039" }}>Due {a.dueDate}</span>
+              {!aiData || actions.length === 0 ? (
+                <div style={{ ...styles.card, textAlign: "center" as const, padding: "36px 20px", color: "#9e98a8" }}>
+                  <div style={{ fontSize: 32, marginBottom: 12 }}>✅</div>
+                  <p style={{ margin: 0, fontSize: 13, lineHeight: 1.6 }}>
+                    No action items yet.<br />
+                    Click <strong style={{ color: "#7B4F2E" }}>↻ Regenerate</strong> to generate AI-recommended actions.
+                  </p>
+                </div>
+              ) : (
+                (["high", "medium", "low"] as const).map((priority) => {
+                  const group = actions.filter((a) => a.priority === priority);
+                  if (!group.length) return null;
+                  return (
+                    <div key={priority}>
+                      <div style={styles.priorityLabel}>
+                        <span style={{ ...styles.priorityDot, background: PRIORITY_COLOR[priority] }} />
+                        {priority.charAt(0).toUpperCase() + priority.slice(1)} priority
+                      </div>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                        {group.map((a) => (
+                          <div key={a.id} style={{ ...styles.actionCard, opacity: a.done ? 0.5 : 1 }}>
+                            <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+                              <input
+                                type="checkbox"
+                                checked={a.done}
+                                onChange={() => toggleDone(a.id)}
+                                style={{ marginTop: 2, accentColor: "#7B4F2E", cursor: "pointer" }}
+                              />
+                              <div style={{ flex: 1 }}>
+                                <div style={styles.actionTitle}>{a.title}</div>
+                                <div style={styles.actionDesc}>{a.description}</div>
+                                <div style={styles.actionMeta}>
+                                  <span style={styles.categoryPill}>{a.category}</span>
+                                  <span style={{ color: "#685039" }}>Due {a.dueDate}</span>
+                                </div>
                               </div>
                             </div>
                           </div>
-                        </div>
-                      ))}
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
           )}
           </div>

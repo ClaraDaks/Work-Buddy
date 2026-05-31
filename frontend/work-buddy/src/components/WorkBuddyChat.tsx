@@ -24,6 +24,29 @@ function formatTime(date: Date): string {
   return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase();
 }
 
+function renderMarkdown(text: string): React.ReactNode {
+  const lines = text.split('\n');
+  return lines.map((line, lineIdx) => {
+    const parts: React.ReactNode[] = [];
+    const regex = /\*\*(.+?)\*\*|\*(.+?)\*/g;
+    let lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = regex.exec(line)) !== null) {
+      if (match.index > lastIndex) parts.push(line.slice(lastIndex, match.index));
+      if (match[1] !== undefined) parts.push(<strong key={match.index}>{match[1]}</strong>);
+      else if (match[2] !== undefined) parts.push(<em key={match.index}>{match[2]}</em>);
+      lastIndex = regex.lastIndex;
+    }
+    if (lastIndex < line.length) parts.push(line.slice(lastIndex));
+    return (
+      <span key={lineIdx}>
+        {parts}
+        {lineIdx < lines.length - 1 && <br />}
+      </span>
+    );
+  });
+}
+
 const TypingIndicator: React.FC = () => (
   <div className={styles.typingRow}>
     <div className={styles.miniAvatar} aria-hidden="true">WB</div>
@@ -157,7 +180,7 @@ const WorkBuddyChat = forwardRef<WorkBuddyChatHandle, WorkBuddyChatProps>(functi
             )}
             <div>
               <div className={`${styles.bubble} ${styles[msg.sender]}`}>
-                {msg.text}
+                {msg.sender === 'buddy' ? renderMarkdown(msg.text) : msg.text}
               </div>
               {msg.sender === 'user' && (
                 <p className={styles.bubbleTime}>{formatTime(msg.timestamp)}</p>
