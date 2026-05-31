@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef } from "react";
 import OfficeBackground from "./components/OfficeBackground";
 import ChatInput from "./components/ChatInput";
+import ManagerDashboard from "./components/ManagerDashboard";
 
 interface PaperBall {
   id: number;
@@ -16,6 +17,7 @@ const PUPPET_CENTER_Y = 0.58;
 export default function App() {
   const [isJumping, setIsJumping] = useState(false);
   const [paperBalls, setPaperBalls] = useState<PaperBall[]>([]);
+  const [showManager, setShowManager] = useState(false);
   const nextId = useRef(0);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -49,10 +51,21 @@ export default function App() {
     }, 800);
   }, []);
 
+  if (showManager) {
+    return (
+      <div style={{ width: "100vw", height: "100vh" }}>
+        <OfficeBackground isJumping={false}>
+          <ManagerDashboard onClose={() => setShowManager(false)} />
+        </OfficeBackground>
+      </div>
+    );
+  }
+
   return (
     <div
       ref={containerRef}
       onClick={throwPaperBall}
+      className="page-enter"
       style={{ cursor: "crosshair", width: "100vw", height: "100vh" }}
     >
       <OfficeBackground isJumping={isJumping}>
@@ -96,6 +109,34 @@ export default function App() {
         <div data-chat-input style={{ cursor: "default" }}>
           <ChatInput onSend={handleSend} />
         </div>
+
+        {/* Manager Dashboard button */}
+        <button
+          data-chat-input
+          onClick={() => setShowManager(true)}
+          title="Manager View"
+          style={{
+            position: "fixed",
+            top: 16,
+            right: 20,
+            zIndex: 100,
+            background: "rgba(255,255,255,0.88)",
+            border: "1px solid rgba(0,0,0,0.12)",
+            borderRadius: "50%",
+            cursor: "pointer",
+            width: 38,
+            height: 38,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 18,
+            boxShadow: "0 2px 8px rgba(0,0,0,0.1)",
+            backdropFilter: "blur(6px)",
+            padding: 0,
+          }}
+        >
+          📊
+        </button>
       </OfficeBackground>
     </div>
   );
