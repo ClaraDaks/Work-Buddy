@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { transcribeAudio } from "./elevenlabs.tsx";
+import { transcribeAudio } from "./elevenlabs";
 
 export default function ChatInput({
   onSend,
