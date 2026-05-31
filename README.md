@@ -1,13 +1,16 @@
 # Work-Buddy
 
-## Frontend
+
+
+## To run locally
+### Frontend
 
 `npm install`
 `npm run dev`
 
-## Backend
+### Backend
 
 `pip install -r requirements.txt`
 
-To run
+To run:
 `python3 main.py`
