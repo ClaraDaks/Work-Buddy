@@ -4,7 +4,7 @@ import ChatInput from "./components/ChatInput";
 import ManagerDashboard from "./components/ManagerDashboard";
 import LoginPage from "./components/LoginPage";
 import WorkBuddyChat from "./components/WorkBuddyChat";
-import type { WorkBuddyChatHandle } from "./components/types";
+import type { WorkBuddyChatHandle, SessionInfo } from "./components/types";
 
 interface PaperBall {
   id: number;
@@ -20,6 +20,7 @@ const PUPPET_CENTER_Y = 0.58;
 export default function App() {
   const [page, setPage] = useState<"login" | "employee" | "manager">("login");
   const [userRole, setUserRole] = useState<"employee" | "manager">("employee");
+  const [sessionInfo, setSessionInfo] = useState<SessionInfo | undefined>(undefined);
   const [isJumping, setIsJumping] = useState(false);
   const [paperBalls, setPaperBalls] = useState<PaperBall[]>([]);
   const [chatPos, setChatPos] = useState(() => ({ x: 14, y: window.innerHeight - 490 }));
@@ -87,7 +88,20 @@ export default function App() {
   }, []);
 
   if (page === "login") {
-    return <LoginPage onLogin={(role) => { setUserRole(role); setPage("employee"); }} />;
+    return (
+      <LoginPage
+        onLogin={(role, division, id) => {
+          setUserRole(role);
+          setSessionInfo({
+            employeeId: crypto.randomUUID(),
+            bossId: id ?? division ?? "unknown",
+            teamId: division,
+            conversationId: crypto.randomUUID(),
+          });
+          setPage("employee");
+        }}
+      />
+    );
   }
 
   if (page === "manager") {
@@ -123,7 +137,7 @@ export default function App() {
               cursor: "grab",
             }}
           />
-          <WorkBuddyChat ref={chatRef} hideInput />
+          <WorkBuddyChat ref={chatRef} hideInput sessionInfo={sessionInfo} />
         </div>
         <div data-chat-input style={{ cursor: "default" }}>
           <ChatInput onSend={handleSend} />
@@ -205,7 +219,7 @@ export default function App() {
               cursor: "grab",
             }}
           />
-          <WorkBuddyChat ref={chatRef} hideInput />
+          <WorkBuddyChat ref={chatRef} hideInput sessionInfo={sessionInfo} />
         </div>
 
         {/* WorkBuddy chat input bar */}

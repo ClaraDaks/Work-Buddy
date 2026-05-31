@@ -12,6 +12,13 @@ export interface QuickReply {
   text: string;
 }
 
+export interface SessionInfo {
+  employeeId: string;
+  bossId: string;
+  teamId?: string;
+  conversationId: string;
+}
+
 export interface WorkBuddyChatProps {
   initialMessages?: Message[];
   quickReplies?: QuickReply[];
@@ -19,6 +26,7 @@ export interface WorkBuddyChatProps {
   isTyping?: boolean;
   className?: string;
   hideInput?: boolean;
+  sessionInfo?: SessionInfo;
 }
 
 export interface WorkBuddyChatHandle {

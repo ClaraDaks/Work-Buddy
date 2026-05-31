@@ -3,6 +3,8 @@ import type { KeyboardEvent } from 'react';
 import styles from './WorkBuddyChat.module.css';
 import type { Message, QuickReply, WorkBuddyChatProps, WorkBuddyChatHandle } from './types';
 
+const API_URL = (import.meta as unknown as { env: Record<string, string> }).env.VITE_API_URL || 'http://localhost:8000';
+
 const DEFAULT_MESSAGES: Message[] = [
   {
     id: '1',
@@ -33,13 +35,6 @@ const TypingIndicator: React.FC = () => (
   </div>
 );
 
-const BUDDY_REPLIES = [
-  "Thanks for sharing that. Would you like to turn this into constructive feedback your manager can actually act on?",
-  "That sounds really draining. How long has this been going on?",
-  "I hear you. It takes courage to put that into words. Want to explore what's driving this?",
-  "Got it. Your feelings are valid — let's think about what a good next step might look like.",
-];
-
 const WorkBuddyChat = forwardRef<WorkBuddyChatHandle, WorkBuddyChatProps>(function WorkBuddyChat({
   initialMessages = DEFAULT_MESSAGES,
   quickReplies = DEFAULT_QUICK_REPLIES,
@@ -47,19 +42,24 @@ const WorkBuddyChat = forwardRef<WorkBuddyChatHandle, WorkBuddyChatProps>(functi
   isTyping = false,
   className,
   hideInput = false,
+  sessionInfo,
 }, ref) {
   const [messages, setMessages] = useState<Message[]>(initialMessages);
   const [inputValue, setInputValue] = useState('');
   const [typing, setTyping] = useState(isTyping);
   const [usedQuickReplies, setUsedQuickReplies] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const replyIndex = useRef(0);
+  const messagesRef = useRef<Message[]>(initialMessages);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, typing]);
 
-  const handleSend = (text: string) => {
+  const handleSend = async (text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
 
@@ -76,17 +76,47 @@ const WorkBuddyChat = forwardRef<WorkBuddyChatHandle, WorkBuddyChatProps>(functi
     setUsedQuickReplies(true);
     onSendMessage?.(trimmed);
 
-    setTimeout(() => {
-      setTyping(false);
-      const buddyMsg: Message = {
-        id: (Date.now() + 1).toString(),
-        sender: 'buddy',
-        text: BUDDY_REPLIES[replyIndex.current % BUDDY_REPLIES.length],
-        timestamp: new Date(),
+    try {
+      const history = [...messagesRef.current, userMsg].map((m) => ({
+        role: m.sender === 'user' ? 'user' : 'assistant',
+        content: m.text,
+      }));
+
+      const payload = {
+        messages: history,
+        employeeId: sessionInfo?.employeeId ?? 'anonymous',
+        bossId: sessionInfo?.bossId ?? 'unknown',
+        teamId: sessionInfo?.teamId,
+        conversationId: sessionInfo?.conversationId,
       };
-      replyIndex.current += 1;
-      setMessages((prev) => [...prev, buddyMsg]);
-    }, 2000);
+      console.log('[WorkBuddy] POST /api/chat →', payload);
+
+      const res = await fetch(`${API_URL}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json() as { reply?: string; error?: string };
+      console.log(`[WorkBuddy] POST /api/chat ← ${res.status}`, data);
+
+      const replyText = res.ok
+        ? (data.reply || 'No response.')
+        : (data.error || 'Something went wrong.');
+
+      setTyping(false);
+      setMessages((prev) => [
+        ...prev,
+        { id: (Date.now() + 1).toString(), sender: 'buddy', text: replyText, timestamp: new Date() },
+      ]);
+    } catch (err) {
+      console.error('[WorkBuddy] POST /api/chat failed:', err);
+      setTyping(false);
+      setMessages((prev) => [
+        ...prev,
+        { id: (Date.now() + 1).toString(), sender: 'buddy', text: "I had trouble connecting. Please check the backend and try again.", timestamp: new Date() },
+      ]);
+    }
   };
 
   useImperativeHandle(ref, () => ({ send: handleSend }));
