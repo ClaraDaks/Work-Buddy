@@ -2,6 +2,10 @@
 
 Work Buddy is an AI-powered workplace companion that helps employees share how they are feeling and gives managers useful insight from anonymous feedback. The project combines a polished React frontend, a Python backend, conversational AI, voice transcription, and analytics into one cohesive demo experience.
 
+<img width="3804" height="1910" alt="image" src="https://github.com/user-attachments/assets/c028b5f1-59f1-4fd2-96f6-a8ff4e21470d" />
+<img width="1545" height="767" alt="image" src="https://github.com/user-attachments/assets/fe906993-4155-4dfc-a580-bf9d5f3c0af2" />
+<img width="3804" height="1898" alt="image" src="https://github.com/user-attachments/assets/52ba79a2-ade0-40a1-8245-7e1e72ef4373" />
+
 ## Why this project stands out
 
 This project is designed to feel like a real product rather than a toy demo. It brings together:
